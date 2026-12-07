@@ -1,0 +1,7 @@
+sim/
+.Xil/
+*.jou
+*.log
+*.pb
+*.wdb
+clockInfo.txt
