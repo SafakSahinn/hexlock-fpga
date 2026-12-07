@@ -68,13 +68,18 @@ module hexlock_top #(
         .sel(sel), .first(first), .last(last)
     );
 
-    wire [3:0] load, kref_nib;
+    // load / match_nib are observation-only (waveforms, Fig. 3); not used by the top logic.
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire [3:0] load;
+    wire match_nib;
+    /* verilator lint_on UNUSEDSIGNAL */
+    wire [3:0] kref_nib;
     hexlock_regbank #(.ATOMIC_WRITE(WRITE_PROTECT)) u_bank (
         .clk(clk), .rst_n(rst_n), .we(wact), .sel(sel), .key_in(key_in),
         .load(load), .kref_nib(kref_nib)
     );
 
-    wire match_nib, pass, fail;
+    wire pass, fail;
     hexlock_verify #(.EARLY_TERM(EARLY_TERM)) u_verf (
         .clk(clk), .rst_n(rst_n), .vact(vact), .first(first), .last(last),
         .key_in(key_in), .kref_nib(kref_nib),
