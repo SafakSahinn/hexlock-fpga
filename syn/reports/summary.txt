@@ -1,0 +1,2 @@
+paper     LUT=26 FF=23 WNS@4ns=0.617 Fmax=295.6MHz Ptotal@20MHz=0.103W Pdyn=0.000W
+hardened  LUT=25 FF=36 WNS@4ns=0.568 Fmax=291.4MHz Ptotal@20MHz=0.103W Pdyn=0.000W
