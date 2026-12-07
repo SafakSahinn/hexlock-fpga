@@ -5,3 +5,4 @@ sim/
 *.pb
 *.wdb
 clockInfo.txt
+__pycache__/
