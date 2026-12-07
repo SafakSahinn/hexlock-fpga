@@ -76,10 +76,33 @@ Notlar:
 - Vivado 1 mW'ın altındaki dinamik gücü sayı olarak göstermiyor.
 - FPGA'nın statik gücü, ASIC'in boşta gücünün yaklaşık 20 000 katı. Bu sonuç makalenin temel iddiasını destekliyor: Sürekli açık duran bir kilitte ASIC, FPGA'dan çok daha verimli. FPGA burada prototip ve doğrulama ortamı olarak işe yarıyor.
 
+## Açık kaynak araçlarla çapraz doğrulama
+
+Sonuçların tek bir üreticinin aracına bağlı olmadığını göstermek için aynı RTL ve testbench, birbirinden bağımsız üç açık kaynak araçla da çalıştırıldı (`scripts/run_sim_oss.sh`, WSL 2 / Ubuntu üzerinde).
+
+| Kontrol | Araç | makale | güçlendirilmiş |
+|---|---|---|---|
+| Kendi kendini denetleyen testbench (T0–T9) | Icarus Verilog 12.0 | 196 637 kontrol, 0 hata | 196 641 kontrol, 0 hata |
+| Aynı testbench | Vivado xsim 2026.1 | 196 637 kontrol, 0 hata | 196 641 kontrol, 0 hata |
+| Tüm uyarılar açık lint (`-Wall`) | Verilator 5.032 | 0 uyarı | 0 uyarı |
+| Flip-flop (7-serisi) | Yosys 0.52 `synth_xilinx` / Vivado | 23 / 23 | 36 / 36 |
+| LUT (7-serisi) | Yosys 0.52 `synth_xilinx` / Vivado | 32 / 26 | 40 / 25 |
+| Genel kapı + FF | Yosys 0.52 `synth` + `abc -g simple` | 106 hücre | 148 hücre |
+
+- İki simülatör de aynı kontrol sayılarını, ölçümleri ve saldırı sonuçlarını veriyor. Yani doğrulama sonucu xsim'e özgü değil.
+- Verilator ilk çalıştırmada iki sinyali işaretledi (`load`, `match_nib`). Bunlar dalga formu için dışarı çıkarılan, üst modülde kullanılmayan gözlem sinyalleri. Artık `rtl/hexlock_top.v` içinde açıkça muaf tutuluyorlar; mantık değişmedi.
+- Yazmaç sayıları birebir tutuyor. Yosys'in 7-serisi eşlemesi Vivado'nunki kadar sıkı olmadığı için daha çok LUT kullanıyor; başvuru değeri Vivado sayıları.
+
 ## Çalıştırma
 
 ```bat
 scripts\run_sim.bat                              :: iki yapılandırmada simülasyon
 python scripts\plot_wave.py sim\wave_paper.vcd docs\wave_paper.png "başlık"
 cd syn && vivado -mode batch -source build.tcl   :: sentez, yerleşim ve raporlar
+```
+
+Açık kaynak çapraz doğrulama (`iverilog`, `verilator`, `yosys` kurulu Linux ya da WSL):
+
+```sh
+bash scripts/run_sim_oss.sh
 ```

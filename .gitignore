@@ -6,3 +6,5 @@ sim/
 *.wdb
 clockInfo.txt
 __pycache__/
+sim_oss/
+/*.vcd

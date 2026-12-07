@@ -100,6 +100,23 @@ Notes:
 
 Full reports are in `syn/reports/`.
 
+## Cross-check with open-source tools
+
+To show that the results do not depend on one vendor's tool, the same RTL and testbench were also run with three independent open-source tools (`scripts/run_sim_oss.sh`, run under WSL 2 / Ubuntu).
+
+| Check | Tool | paper | hardened |
+|---|---|---|---|
+| Self-checking testbench (T0–T9) | Icarus Verilog 12.0 | 196 637 checks, 0 errors | 196 641 checks, 0 errors |
+| Same testbench | Vivado xsim 2026.1 | 196 637 checks, 0 errors | 196 641 checks, 0 errors |
+| Lint, all warnings (`-Wall`) | Verilator 5.032 | 0 warnings | 0 warnings |
+| Flip-flops (7-series) | Yosys 0.52 `synth_xilinx` / Vivado | 23 / 23 | 36 / 36 |
+| LUTs (7-series) | Yosys 0.52 `synth_xilinx` / Vivado | 32 / 26 | 40 / 25 |
+| Generic gates + FFs | Yosys 0.52 `synth` + `abc -g simple` | 106 cells | 148 cells |
+
+- Both simulators print the same check counts, metrics and attack results, so the verification result is not specific to xsim.
+- Verilator first flagged two observation-only signals (`load`, `match_nib`) that are wired out for the waveforms but not used by the top logic. They are now waived explicitly in `rtl/hexlock_top.v`; the logic is unchanged.
+- The register counts agree exactly. Yosys uses more LUTs because its 7-series mapping is less aggressive than Vivado's; the Vivado figures remain the reference.
+
 ## How to run
 
 Requires Vivado (2026.1 used here; any recent version should work).
@@ -108,6 +125,12 @@ Requires Vivado (2026.1 used here; any recent version should work).
 scripts\run_sim.bat                          :: simulation, both configurations
 python scripts\plot_wave.py sim\wave_paper.vcd docs\wave_paper.png "title"
 cd syn && vivado -mode batch -source build.tcl   :: synthesis + P&R + reports
+```
+
+Open-source cross-check (Linux or WSL with `iverilog`, `verilator`, `yosys`):
+
+```sh
+bash scripts/run_sim_oss.sh
 ```
 
 ## License
