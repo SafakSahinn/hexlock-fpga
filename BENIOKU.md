@@ -97,6 +97,24 @@ Sonuçların tek bir üreticinin aracına bağlı olmadığını göstermek içi
 - Verilator ilk çalıştırmada iki sinyali işaretledi (`load`, `match_nib`). Bunlar dalga formu için dışarı çıkarılan, üst modülde kullanılmayan gözlem sinyalleri. Artık `rtl/hexlock_top.v` içinde açıkça muaf tutuluyorlar; mantık değişmedi.
 - Yazmaç sayıları birebir tutuyor. Yosys'in 7-serisi eşlemesi Vivado'nunki kadar sıkı olmadığı için daha çok LUT kullanıyor; başvuru değeri Vivado sayıları.
 
+## ASIC gerçeklemesi (açık kaynak akış, SkyWater SKY130A)
+
+Aynı RTL, OpenLane (Yosys, OpenROAD, Magic, Netgen) ve açık SKY130A 130 nm süreç kitiyle RTL'den GDS'e kadar da götürüldü, WSL 2 üzerinde (`asic/run_openlane.sh`, `asic/config.json`). Saat 50 ns (20 MHz, makalenin simülasyon saati), kalıp 110 × 110 µm.
+
+| | makale | güçlendirilmiş |
+|---|---|---|
+| Standart hücre (sentez sonrası) | 94 | 142 |
+| Hücre alanı | 1 245 µm² | 1 831 µm² |
+| Magic DRC / Netgen LVS / anten | 0 / 0 / 0 | 0 / 0 / 0 |
+| 20 MHz'te zamanlama | karşılanıyor | karşılanıyor |
+| 20 MHz'te toplam güç (OpenSTA, varsayılan etkinlik) | 86,9 µW | 100 µW |
+| Sızıntı | 1,4 nW | 1,9 nW |
+
+![SKY130 yerleşimi, güçlendirilmiş](docs/asic_layout_hardened.png)
+
+- Makaledeki çip 180 nm tam özel tasarım; bu ise 130 nm standart hücre. Bu yüzden alan ve güç doğrudan kıyaslanamaz, yalnız ölçek hakkında fikir verir.
+- GDS dosyaları `asic/gds/` içinde; `asic/render_gds.py` bunları KLayout ile görüntüye çeviriyor.
+
 ## Çalıştırma
 
 ```bat

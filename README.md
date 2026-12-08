@@ -121,6 +121,24 @@ To show that the results do not depend on one vendor's tool, the same RTL and te
 - Verilator first flagged two observation-only signals (`load`, `match_nib`) that are wired out for the waveforms but not used by the top logic. They are now waived explicitly in `rtl/hexlock_top.v`; the logic is unchanged.
 - The register counts agree exactly. Yosys uses more LUTs because its 7-series mapping is less aggressive than Vivado's; the Vivado figures remain the reference.
 
+## ASIC implementation (open-source flow, SkyWater SKY130A)
+
+The same RTL was also taken from RTL to GDS with OpenLane (Yosys, OpenROAD, Magic, Netgen) and the open SKY130A 130 nm PDK, under WSL 2 (`asic/run_openlane.sh`, `asic/config.json`). Clock 50 ns (20 MHz, the paper's simulation clock), die 110 × 110 µm.
+
+| | paper | hardened |
+|---|---|---|
+| Standard cells (after synthesis) | 94 | 142 |
+| Cell area | 1 245 µm² | 1 831 µm² |
+| Magic DRC / Netgen LVS / antenna | 0 / 0 / 0 | 0 / 0 / 0 |
+| Timing at 20 MHz | met | met |
+| Total power at 20 MHz (OpenSTA, default activity) | 86.9 µW | 100 µW |
+| Leakage | 1.4 nW | 1.9 nW |
+
+![SKY130 layout, hardened](docs/asic_layout_hardened.png)
+
+- The paper's chip is a 180 nm full-custom design; this is 130 nm standard cells. Area and power are therefore not directly comparable; they only give a sense of scale.
+- GDS files are in `asic/gds/`; `asic/render_gds.py` renders them with KLayout.
+
 ## How to run
 
 Requires Vivado (2026.1 used here; any recent version should work).
