@@ -100,6 +100,10 @@ Notes:
 
 Full reports are in `syn/reports/`.
 
+![Placement on the xc7z020 fabric](docs/device_placement.png)
+
+Placement after P&R: the design uses 10 (paper) / 13 (hardened) of the 13 300 slices. `write_device_image` is not supported for Zynq parts, so `syn/images.tcl` dumps the placement to CSV and `scripts/plot_device.py` draws it. The same script exports the post-synthesis schematics: `docs/schematic_paper.png`, `docs/schematic_hardened.png`.
+
 ## Cross-check with open-source tools
 
 To show that the results do not depend on one vendor's tool, the same RTL and testbench were also run with three independent open-source tools (`scripts/run_sim_oss.sh`, run under WSL 2 / Ubuntu).

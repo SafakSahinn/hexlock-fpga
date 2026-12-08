@@ -76,6 +76,10 @@ Notlar:
 - Vivado 1 mW'ın altındaki dinamik gücü sayı olarak göstermiyor.
 - FPGA'nın statik gücü, ASIC'in boşta gücünün yaklaşık 20 000 katı. Bu sonuç makalenin temel iddiasını destekliyor: Sürekli açık duran bir kilitte ASIC, FPGA'dan çok daha verimli. FPGA burada prototip ve doğrulama ortamı olarak işe yarıyor.
 
+![xc7z020 üzerindeki yerleşim](docs/device_placement.png)
+
+Yerleştirme ve yönlendirme sonrası tasarım, 13 300 slice'ın 10'unu (makale) / 13'ünü (güçlendirilmiş) kullanıyor. Vivado Zynq çiplerinde `write_device_image` komutunu desteklemiyor. Bu yüzden `syn/images.tcl` yerleşimi CSV'ye döküyor, `scripts/plot_device.py` de bu veriden haritayı çiziyor. Aynı betik sentez sonrası şemaları da dışa aktarıyor: `docs/schematic_paper.png`, `docs/schematic_hardened.png`.
+
 ## Açık kaynak araçlarla çapraz doğrulama
 
 Sonuçların tek bir üreticinin aracına bağlı olmadığını göstermek için aynı RTL ve testbench, birbirinden bağımsız üç açık kaynak araçla da çalıştırıldı (`scripts/run_sim_oss.sh`, WSL 2 / Ubuntu üzerinde).
