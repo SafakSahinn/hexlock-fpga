@@ -18,13 +18,9 @@ Tasarım iki yapılandırmayla çalışıyor:
 
 ## Blok yapısı
 
-| Dosya | Makaledeki bölüm |
-|---|---|
-| `rtl/hexlock_ctrl.v` | III-B.2 kontrol birimi (2 bitlik S1:S0 sayacı) |
-| `rtl/hexlock_regbank.v` | III-B.1 giriş ve yazmaç bankası (L0–L3, yazmaç MUX'u) |
-| `rtl/hexlock_verify.v` | III-B.3 doğrulama bloğu, Denklem (1)–(3) |
-| `rtl/hexlock_failcnt.v` | III-B.4 hatalı deneme sayacı |
-| `rtl/hexlock_top.v` | Şekil 2'deki üst modül ve yapılandırma parametreleri |
+![HexLock blok diyagramı](docs/architecture_tr.svg)
+
+Her blok ayrı bir modül. Dosya adı ve makaledeki karşılık gelen bölüm her kutunun altında yazıyor. Turuncu etiketler yalnız güçlendirilmiş yapılandırmanın eklediklerini gösteriyor. Diyagram `scripts/draw_architecture.py` ile üretiliyor.
 
 **Kullanım biçimi.** Bir deneme, E'nin 4 saat çevrimi boyunca yüksek tutulmasıdır. Bu sürede KEY_IN girişinden sırayla K0, K1, K2, K3 nibble'ları verilir; makaledeki örnek anahtar `AB9E` için bu `A, B, 9, E` demektir. WRITE=1 ise pencere anahtarı kaydeder, WRITE=0 ise doğrular. Anahtar eşleşirse OUTPUT, 4. saat kenarından sonra yükselir.
 
