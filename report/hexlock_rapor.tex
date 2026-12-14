@@ -1,0 +1,181 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[turkish,shorthands=off]{babel}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{url}
+\usepackage{cite}
+\graphicspath{{../docs/}}
+
+\renewcommand{\IEEEkeywordsname}{Anahtar Kelimeler}
+\begin{document}
+
+\title{HexLock Onaltılık Sayısal Kilidin\\FPGA Üzerinde Yeniden Gerçeklenmesi ve Güvenlik İncelemesi}
+
+\author{\IEEEauthorblockN{Şafak Şahin}
+\IEEEauthorblockA{Elektrik-Elektronik Mühendisliği\\
+İstinye Üniversitesi, İstanbul}}
+
+\maketitle
+
+\begin{abstract}
+Bu çalışmada, tüketici elektroniği için önerilen onaltılık (hexadecimal) sayısal kilit HexLock~\cite{das2026} Verilog RTL olarak yeniden gerçeklenmiştir. Makaledeki blok mimarisi birebir izlenmiş, tasarım kendini denetleyen bir testbench ile 65\,536 anahtarın tamamı üzerinde doğrulanmış ve Zynq-7020 FPGA için sentezlenmiştir. Gerçekleme sırasında makalenin verdiği bilgilerde üç sorun ortaya çıkmıştır: algoritma yazıldığı haliyle kilidi hiç açmamakta, erken sonlandırma anahtarı güç izi üzerinden sızdırmakta ve kilitlenme saldırgan tarafından kaldırılabilmektedir. Bu sorunları kapatan güçlendirilmiş bir yapılandırma eklenmiştir. Makaleye sadık sürüm 26~LUT / 23~FF, güçlendirilmiş sürüm 25~LUT / 36~FF kullanmakta ve her ikisi de 290~MHz üzerinde çalışmaktadır. Ayrıca aynı RTL açık kaynak OpenLane akışıyla SKY130 130~nm sürecinde ASIC olarak gerçeklenmiş ve makaledeki 180~nm tam özel çiple karşılaştırılmıştır.
+\end{abstract}
+
+\begin{IEEEkeywords}
+sayısal kilit, FPGA, Verilog, yan kanal saldırısı, donanım güvenliği
+\end{IEEEkeywords}
+
+\section{Giriş}
+Akıllı kapı kilidi, kasa ve benzeri tüketici cihazlarında parola doğrulaması çoğunlukla bir mikrodenetleyici yazılımıyla yapılır. Sürekli açık bekleyen bu cihazlarda boşta güç tüketimi pil ömrünü belirler. Das ve arkadaşları~\cite{das2026}, 16 bitlik (4 onaltılık hane) bir anahtarı doğrulayan, 180~nm'de tam özel (full-custom) tasarlanmış küçük bir ASIC önermiştir. Tasarımın iki temel fikri vardır: (i) doğrulama bloğu yalnız deneme sırasında güç alır (güç kapılama), (ii) ilk yanlış hanede karşılaştırma durdurulur (erken sonlandırma). Böylece boşta güç birkaç µW düzeyine iner.
+
+Bu çalışmanın amacı, makaledeki mimariyi sentezlenebilir RTL olarak gerçeklemek, makalede verilen bilgilerin yeterli ve tutarlı olup olmadığını sınamak ve bulunan güvenlik açıklarını kapatmaktır. Kaynak kodlar, testbench ve raporlar açık bir depoda yayımlanmıştır~\cite{repo}.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{wave_paper.png}
+\caption{Makaleye sadık sürüm: \texttt{AB9E} kaydı, doğru anahtar, E yüksekken 3 yanlış deneme, kilitlenme (ALERT) ve E yeniden verilince kilidin kalkması (xsim, 20~MHz).}
+\label{fig:dalga}
+\end{figure*}
+
+\section{HexLock Mimarisi}
+Makaledeki tasarım (makalede Şekil~2,~\cite{das2026}) dört bloktan oluşur ve her biri ayrı bir Verilog modülü olarak yazılmıştır:
+\begin{itemize}
+\item \textbf{Kontrol birimi:} 2 bitlik bir sayaç (S1:S0), E girişi yüksekken 4 saat çevrimi boyunca hangi hanenin işlendiğini gösterir.
+\item \textbf{Yazmaç bankası:} 4 adet 4 bitlik referans yazmacı (K0--K3). WRITE=1 iken girilen haneler kaydedilir.
+\item \textbf{Doğrulama bloğu:} Girilen hane ile saklanan hane bit bit XNOR ile karşılaştırılır. Dört hane de eşleşirse OUTPUT yükselir (Denklem~3: $V_{match}=e_4$).
+\item \textbf{Hatalı deneme sayacı:} Art arda 3 yanlış denemede ALERT verir ve kilidi kilitler.
+\end{itemize}
+Bir deneme, E'nin 4 çevrim yüksek tutulması ve bu sürede KEY\_IN'den sırayla K0..K3 hanelerinin verilmesidir (örnek anahtar \texttt{AB9E}).
+
+FPGA'da güç kapılama birebir yapılamaz. Bu nedenle makaledeki kapılı alanın etkinleştirme sinyali (\texttt{verf\_pwr}) saat etkinleştirme (clock enable) olarak kullanılmış, simülasyonda da güç izinin yerine ölçülmüştür.
+
+Tasarım bir parametreyle iki yapılandırmada derlenir: \texttt{HARDENED=0} makaleye sadık sürüm, \texttt{HARDENED=1} ise Bölüm~\ref{sec:hatalar}'te anlatılan açıkları kapatan güçlendirilmiş sürümdür.
+
+\section{Gerçeklemede Karşılaşılan Hatalar ve Çözümleri}
+\label{sec:hatalar}
+Makalede verilen bilgiler doğrultusunda yapılan gerçeklemede aşağıdaki sorunlarla karşılaşılmıştır. İlk dördü makalenin kendisinden, beşincisi bizim RTL'imizden, sonuncusu da araçlardan kaynaklanmaktadır.
+
+\subsection{Algoritma 1 kilidi hiç açmıyor}
+Makaledeki Algoritma~1'de açılma koşulu \texttt{CorrectCount = 3} olarak verilmiştir. Oysa doğru bir 4 haneli anahtar \texttt{CorrectCount = 4} üretir; herhangi bir uyuşmazlıkta da algoritma doğrudan sonraki denemeye geçer. Algoritmanın birebir modeli testbench'te çalıştırıldığında 65\,536 anahtarın hiçbirinde kilit açılmamıştır (T5 testi). \textit{Çözüm:} RTL'de algoritma yerine makalenin Denklem~(3)'ü ($V_{match}=e_4$, dördüncü hane de eşleşti) uygulanmıştır.
+
+\subsection{Erken sonlandırma anahtarı sızdırıyor}
+Erken sonlandırmada doğrulama bloğu, doğru girilen önek uzunluğunun bir fazlası kadar çevrim açık kalır. Güç izini izleyen bir saldırgan her denemede bu sayıyı okuyup anahtarı hane hane bulabilir. Testbench'teki saldırı (T9) \texttt{5F2A} anahtarını \textbf{36 denemede} bulmuştur; kör denemede ortalama 32\,768 deneme gerekir, bu saldırıda ise en kötü durum 64'tür. \textit{Çözüm:} Güçlendirilmiş sürümde doğrulama sabit sürelidir; dört hanenin hepsi her zaman karşılaştırılır.
+
+\subsection{Kilitlenme saldırgan tarafından kaldırılabiliyor}
+Makalede (Bölüm IV-D, Olay D) kilitlenme, E yeniden verildiğinde kalkmaktadır. Bunu saldırgan da yapabilir: T9 saldırısı sırasında kilitlenme 11 kez bu yolla aşılmıştır. \textit{Çözüm:} Güçlendirilmiş sürümde kilitlenme yalnız ayrı bir \texttt{admin\_clr} girişi ya da reset ile kalkar.
+
+\subsection{WRITE pini korumasız, yazma bölünebiliyor}
+Eski anahtarı bilmeyen biri WRITE pinini sürerek yeni anahtar kaydedebilmektedir (T7). Ayrıca yazma sırasında E düşerse saklanan anahtar eski ve yeni hanelerin karışımına dönüşmektedir (T8: \texttt{AB9E} $\rightarrow$ \texttt{129E}). \textit{Çözüm:} Yeniden yazma için önce başarılı bir açılış istenmektedir. K0--K2 önce bir gölge yazmaçta toplanır ve 16 bitin tamamı K3 çevriminde tek seferde kaydedilir (atomik yazma).
+
+\subsection{RTL hatası: aynı çevrimde ``temizle'' ve ``artır''}
+Testbench kendi RTL'imizde bir hata yakalamıştır: E yeniden verilip kilitlenmenin kalktığı çevrimde K0 da yanlışsa, sayacın ``temizle'' komutu ``artır'' komutunu eziyor ve o hatalı deneme sayılmıyordu. \textit{Çözüm:} Sayaç bu durumda 0 yerine 1'e kurulmaktadır.
+
+\subsection{Makaledeki sayısal tutarsızlıklar ve araç sorunları}
+Makalede boşta güç bir yerde 4,76~µW (özet), başka yerlerde 5,86 ve 5,87~µW; aktif güç ise 0,15, 0,189 ve 0,49~mW olarak geçmektedir. Bu değerler düzeltilemeyeceği için yalnız raporlanmıştır. Araç tarafında Verilator \texttt{-Wall} iki kullanılmayan gözlem sinyalini işaretlemiş, bunlar mantık değiştirilmeden muaf tutulmuştur. Vivado'nun \texttt{write\_device\_image} komutu Zynq'te desteklenmediği için yerleşim CSV olarak dökülüp Python ile çizilmiş, \texttt{write\_schematic} yalnız GUI kipinde çalıştığından betik bu kipte koşturulmuştur.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{paper_fig3.png}
+\caption{Makaledeki çip~\cite{das2026} (makalede Şekil~3), SCL 180~nm, tam özel tasarım. Solda G/Ç pedleriyle tüm çip (yaklaşık $0{,}50\times0{,}70$~mm; HexLock çekirdeği kesikli kutu), sağda ped atamaları.}
+\label{fig:asicpaper}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.48\textwidth]{asic_layout_paper.png}\hfill
+\includegraphics[width=0.48\textwidth]{asic_layout_hardened.png}\\[2pt]
+\makebox[0.48\textwidth]{\small (a) Makale modu: 94 hücre, 1\,245~µm²}\hfill
+\makebox[0.48\textwidth]{\small (b) Güçlendirilmiş: 142 hücre, 1\,831~µm²}
+\caption{Bizim ASIC yerleşimlerimiz: SKY130A 130~nm standart hücre, OpenLane, kalıp $110\times110$~µm, ped yok. Bu kalıp, Şekil~\ref{fig:asicpaper}'teki çipin yaklaşık 1/30'u alandadır.}
+\label{fig:asic}
+\end{figure*}
+
+\section{Doğrulama}
+Kendini denetleyen testbench on testten (T0--T9) oluşur: makaledeki dalga formu senaryosu, doğru/yanlış anahtar, kilitlenme, 65\,536 anahtarın referans modelle karşılaştırılması, yetkisiz yazma, bölünmüş yazma ve yan kanal saldırısı. Makaleye sadık sürümde 196\,637, güçlendirilmiş sürümde 196\,641 kontrol yapılmış ve \textbf{hiç hata} çıkmamıştır. Sonuçların tek bir araca bağlı olmadığını göstermek için aynı testbench Vivado xsim ve Icarus Verilog'da çalıştırılmış, iki simülatör birebir aynı sonuçları vermiştir. Şekil~\ref{fig:dalga} makaleye sadık sürümün dalga formunu göstermektedir; kilitlenmenin (ALERT) E yeniden verildiğinde kalktığı görülmektedir.
+
+
+\section{Sentez Sonuçları}
+Tablo~\ref{tab:sentez}, Vivado 2026.1 ile xc7z020 (PYNQ-Z2) için bağlamdan bağımsız (out-of-context) sentez sonuçlarını özetlemektedir. Güçlendirme 13 ek FF (gölge yazmaç ve durum bitleri) getirmiş, hız neredeyse değişmemiştir. Sabit süreli doğrulama, rastgele yanlış anahtarlarda doğrulama bloğunun açık kaldığı süreyi ortalama 1,07 çevrimden 4 çevrime (yaklaşık 3,75 kat) çıkarmaktadır. Karşılığında saldırgan güç izinden bilgi alamamakta ve yalnız 3 deneme hakkına sahip olmaktadır.
+
+\begin{table}[t]
+\centering
+\caption{Sentez Sonuçları (xc7z020, 20~MHz)}
+\label{tab:sentez}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & Makale & Güçlendirilmiş & ASIC~\cite{das2026} \\
+\midrule
+LUT / FF & 26 / 23 & 25 / 36 & 0,35~mm² \\
+Fmax (MHz) & 295,6 & 291,4 & 83,3 \\
+Dinamik güç & $<1$~mW & $<1$~mW & 0,15--0,49~mW \\
+Statik güç & 103~mW & 103~mW & 4,76--5,87~µW \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+FPGA'nın statik gücü ASIC'in boşta gücünün yaklaşık 20\,000 katıdır. Bu sonuç makalenin temel iddiasını desteklemektedir: Sürekli açık bekleyen bir kilitte ASIC çok daha verimlidir; FPGA burada prototip ve doğrulama ortamı olarak kullanılmıştır. Yerleştirme ve yönlendirme sonrası tasarım, yongadaki 13\,300 dilimin (slice) yalnız 10'unu (makale) ve 13'ünü (güçlendirilmiş) kullanmaktadır (Şekil~\ref{fig:fpga}).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{device_placement.png}
+\caption{xc7z020 yongası üzerinde yerleşim: tasarım yonganın çok küçük bir köşesini kaplamaktadır (Vivado yerleşim verisinden çizilmiştir). Solda tüm yonga, sağda kullanılan bölgenin yakın planı; üstte makale modu, altta güçlendirilmiş sürüm.}
+\label{fig:fpga}
+\end{figure*}
+
+
+\section{ASIC Tasarımlarının Karşılaştırılması}
+Makaledeki çip, SCL 180~nm sürecinde tam özel (full-custom) yöntemle tasarlanmıştır: Mantık blokları doğrudan \texttt{pmos\_18}/\texttt{nmos\_18} transistörleriyle elle çizilmiş, RC parazitleri çıkarılmış ve yerleşim sonrası (postlayout) simülasyonla doğrulanmıştır~\cite{das2026}. Biz ise aynı RTL'i açık kaynak OpenLane akışıyla (Yosys, OpenROAD, Magic, Netgen) SkyWater SKY130A 130~nm sürecine, \texttt{sky130\_fd\_sc\_hd} standart hücreleriyle otomatik olarak RTL'den GDS'e götürdük. Şekil~\ref{fig:asicpaper} ve Şekil~\ref{fig:asic} iki çipin yerleşimlerini, Tablo~\ref{tab:asic} ise sayısal karşılaştırmayı göstermektedir.
+
+\begin{table}[t]
+\centering
+\caption{Makaledeki ASIC ile Bizim ASIC Tasarımımız}
+\label{tab:asic}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & Makale~\cite{das2026} & Bizim (makale / güçl.) \\
+\midrule
+Süreç & SCL 180~nm & SKY130A 130~nm \\
+Yöntem & tam özel, elle & standart hücre, otomatik \\
+Araçlar & ticari (C-DAC) & OpenLane (açık kaynak) \\
+Yapı taşı & transistör & 94 / 142 hücre \\
+Alan & 0,35~mm² (pedlerle) & 0,0121~mm² kalıp \\
+Mantık alanı & belirtilmemiş & 1\,245 / 1\,831~µm² \\
+G/Ç pedi & 24 ped + ESD & yok (yalnız pin) \\
+Besleme & 1,8~V & 1,8~V \\
+Gecikme & 4,5~ns (ped + 2~pF) & 1,15 / 0,78~ns (iç yol) \\
+Azami frekans & 83--85~MHz & 20~MHz kısıtı karşılandı \\
+Güç & boşta 4,76~µW, & 86,9 / 100~µW \\
+ & aktif 0,15--0,49~mW & (varsayılan etkinlik) \\
+Sızıntı & -- & 1,4 / 1,9~nW \\
+Güç kapılama & var & yok (saat etkinleştirme) \\
+Doğrulama & DRC/LVS, PVT, IR/EM & DRC/LVS/anten, tipik köşe \\
+Üretim & tape-out (SCL) & yalnız GDS \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Başlıca farklar şunlardır:
+\begin{itemize}
+\item \textbf{Tasarım yöntemi:} Makale, her bloğu transistör düzeyinde elle çizerek standart hücre akışından daha iyi sonuç aldığını öne sürmektedir. Bizim akışımız ise tamamen otomatiktir ve birkaç dakikada sonuç verir. Bu yüzden RTL'de yapılan bir düzeltme (örneğin Bölüm~\ref{sec:hatalar}'teki açıklar) çipe hemen yansıtılabilir; tam özel tasarımda her değişiklik elle yeniden çizim gerektirir.
+\item \textbf{Alan:} Bizim kalıbımız makaledeki çipin yaklaşık 1/30'u kadardır. Bunun nedeni küçük düğüm (130 / 180~nm) değil, çoğunlukla G/Ç pedlerinin olmamasıdır: Makaledeki çipin büyük kısmını 24 ped kaplamakta, HexLock çekirdeği yalnız ortadaki kesikli kutudadır (Şekil~\ref{fig:asicpaper}). Makale çekirdeğin kendi alanını vermediği için mantık alanları doğrudan kıyaslanamamaktadır.
+\item \textbf{Gecikme:} Makaledeki 4,5~ns, pedleri ve 2~pF dış yükü de içeren girişten çıkışa gecikmedir. Bizim değerimiz yalnız çip içindeki en uzun yazmaçtan yazmaca yoldur. Bu nedenle bizim değerimizin küçük olması daha hızlı olduğumuz anlamına gelmez.
+\item \textbf{Güç:} Makale, güç kapılama sayesinde boşta yalnız birkaç µW harcamaktadır. Açık kaynak akışta güç kapılama hücresi kullanılmadığı için doğrulama bloğunu kapatma işi saat etkinleştirmeyle yapılmıştır. Bizim güç değerimiz ise OpenSTA'nın varsayılan anahtarlama etkinliğiyle tahmin edilmiştir; gerçek kullanım senaryosuna ait değildir. Sızıntının nW düzeyinde kalması, boşta gücün büyük kısmının mantıktan değil pedlerden ve sürekli açık bloklardan geldiğini düşündürmektedir.
+\item \textbf{Olgunluk:} Makaledeki tasarım PVT köşelerinde (sıcaklık, besleme, süreç), IR düşümü ve elektromigrasyon açısından doğrulanmış ve üretime gönderilmiştir. Bizim tasarımımız yalnız tipik köşede doğrulanmış bir GDS'tir; buna karşılık güvenlik açıkları kapatılmış ikinci bir yapılandırma da içermektedir.
+\end{itemize}
+
+\section{Sonuç}
+HexLock'un mimarisi küçük ve verimlidir, ancak makalede verilen bilgilerle birebir gerçekleme çalışan ya da güvenli bir kilit üretmemektedir: algoritma kilidi açmamakta, erken sonlandırma anahtarı sızdırmakta, kilitlenme ve yazma koruması atlatılabilmektedir. Önerilen güçlendirilmiş yapılandırma bu açıkları yalnız 13 FF ve daha uzun doğrulama süresi karşılığında kapatmaktadır. Açık kaynak standart hücre akışıyla elde edilen ASIC, makaledeki tam özel çipten çok daha hızlı üretilebilmekte ve güvenlik düzeltmelerini doğrudan yansıtabilmekte; ancak güç kapılama, ped halkası ve PVT doğrulaması eksiktir. Gelecek çalışma olarak tasarımın bir FPGA kartında gerçek güç ölçümüyle sınanması planlanmaktadır.
+
+\begin{thebibliography}{1}
+\bibitem{das2026}
+B.~L. Das, W.~Jiang ve A.~Majumder, ``Compact ASIC design of a secure hexadecimal digital lock for consumer electronics,'' \emph{IEEE Internet Things J.}, c.~13, s.~15, ss.~34056--34066, Ağu. 2026, doi: 10.1109/JIOT.2026.3697699.
+
+\bibitem{repo}
+Ş.~Şahin, ``hexlock-fpga: HexLock RTL and security review,'' GitHub deposu, 2026. [Çevrimiçi]. Erişim: \url{https://github.com/SafakSahinn/hexlock-fpga}
+\end{thebibliography}
+
+\end{document}

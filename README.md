@@ -139,6 +139,15 @@ The same RTL was also taken from RTL to GDS with OpenLane (Yosys, OpenROAD, Magi
 - The paper's chip is a 180 nm full-custom design; this is 130 nm standard cells. Area and power are therefore not directly comparable; they only give a sense of scale.
 - GDS files are in `asic/gds/`; `asic/render_gds.py` renders them with KLayout.
 
+## Report
+
+A short IEEE conference-style report (aim, architecture, the problems found while implementing from the paper and their fixes, verification, FPGA results, and a comparison of the paper's 180 nm full-custom chip with our SKY130 ASIC) is in `report/`:
+
+- English: [`report/hexlock_report.pdf`](report/hexlock_report.pdf)
+- Turkish: [`report/hexlock_rapor.pdf`](report/hexlock_rapor.pdf)
+
+Build with `pdflatex` from inside `report/`.
+
 ## How to run
 
 Requires Vivado (2026.1 used here; any recent version should work).

@@ -1,0 +1,177 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{url}
+\usepackage{cite}
+\graphicspath{{../docs/}}
+
+\begin{document}
+
+\title{Re-implementation of the HexLock Hexadecimal\\Digital Lock on FPGA and a Security Review}
+
+\author{\IEEEauthorblockN{Şafak Şahin}
+\IEEEauthorblockA{Electrical and Electronics Engineering\\
+İstinye University, Istanbul, Türkiye}}
+
+\maketitle
+
+\begin{abstract}
+This work re-implements HexLock~\cite{das2026}, a hexadecimal digital lock proposed for consumer electronics, as Verilog RTL. The block architecture of the paper is followed one to one, the design is verified over all 65\,536 keys with a self-checking testbench, and it is synthesized for a Zynq-7020 FPGA. During the implementation three problems in the information given by the paper came to light: the algorithm as written never opens the lock, early termination leaks the key through the power trace, and the lockout can be cleared by an attacker. A hardened configuration that closes these problems has been added. The paper-faithful version uses 26~LUTs / 23~FFs, the hardened version 25~LUTs / 36~FFs, and both run above 290~MHz. In addition, the same RTL has been implemented as an ASIC in the SKY130 130~nm process with the open-source OpenLane flow and compared with the 180~nm full-custom chip of the paper.
+\end{abstract}
+
+\begin{IEEEkeywords}
+digital lock, FPGA, Verilog, side-channel attack, hardware security
+\end{IEEEkeywords}
+
+\section{Introduction}
+In smart door locks, safes and similar consumer devices, password verification is usually done in microcontroller firmware. In these always-on devices, idle power consumption determines battery life. Das et al.~\cite{das2026} proposed a small full-custom ASIC in 180~nm that verifies a 16-bit (4 hexadecimal digit) key. The design rests on two ideas: (i) the verification block is powered only during an attempt (power gating), and (ii) the comparison stops at the first wrong digit (early termination). This brings idle power down to a few µW.
+
+The aim of this work is to implement the paper's architecture as synthesizable RTL, to test whether the information given in the paper is sufficient and consistent, and to close the security flaws that are found. The source code, testbench and reports are published in an open repository~\cite{repo}.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{wave_paper.png}
+\caption{Paper-faithful version: enrolment of \texttt{AB9E}, correct key, 3 wrong attempts with E held high, lockout (ALERT), and the lockout cleared when E is re-asserted (xsim, 20~MHz).}
+\label{fig:wave}
+\end{figure*}
+
+\section{HexLock Architecture}
+The design in the paper (Fig.~2 of~\cite{das2026}) consists of four blocks, each written as a separate Verilog module:
+\begin{itemize}
+\item \textbf{Control unit:} A 2-bit counter (S1:S0) that indicates which digit is being processed during the 4 clock cycles while input E is high.
+\item \textbf{Register bank:} Four 4-bit reference registers (K0--K3). Digits entered while WRITE=1 are stored.
+\item \textbf{Verification block:} The entered digit is compared bit by bit with the stored digit using XNOR. If all four digits match, OUTPUT goes high (Eq.~3: $V_{match}=e_4$).
+\item \textbf{False-attempt counter:} Asserts ALERT and locks the device after 3 consecutive wrong attempts.
+\end{itemize}
+An attempt consists of holding E high for 4 cycles while the digits K0..K3 are applied in order on KEY\_IN (example key \texttt{AB9E}).
+
+Power gating cannot be reproduced one to one on an FPGA. The enable signal of the paper's gated region (\texttt{verf\_pwr}) is therefore used as a clock enable, and in simulation it is measured as a stand-in for the power trace.
+
+A parameter builds the design in two configurations: \texttt{HARDENED=0} is the paper-faithful version, and \texttt{HARDENED=1} is the hardened version that closes the flaws described in Section~\ref{sec:issues}.
+
+\section{Problems Encountered and Their Fixes}
+\label{sec:issues}
+Implementing the design from the information given in the paper led to the problems below. The first four come from the paper itself, the fifth from our own RTL, and the last from the paper's figures and the tools.
+
+\subsection{Algorithm 1 never opens the lock}
+In Algorithm~1 of the paper, the unlock condition is given as \texttt{CorrectCount = 3}. A correct 4-digit key, however, yields \texttt{CorrectCount = 4}, and on any mismatch the algorithm jumps straight to the next attempt. When a literal model of the algorithm was run in the testbench, the lock opened for none of the 65\,536 keys (test T5). \textit{Fix:} Instead of the algorithm, the RTL implements Eq.~(3) of the paper ($V_{match}=e_4$, the fourth digit has matched as well).
+
+\subsection{Early termination leaks the key}
+With early termination, the verification block stays on for one cycle more than the length of the correctly entered prefix. An attacker who watches the power trace can read this number on every attempt and recover the key digit by digit. The attack in the testbench (T9) recovered the key \texttt{5F2A} in \textbf{36 attempts}; blind guessing needs 32\,768 attempts on average, while the worst case of this attack is 64. \textit{Fix:} In the hardened version verification takes constant time; all four digits are always compared.
+
+\subsection{The lockout can be cleared by an attacker}
+In the paper (Section IV-D, Event D) the lockout is cleared when E is re-asserted. An attacker can do this too: during the T9 attack the lockout was bypassed this way 11 times. \textit{Fix:} In the hardened version the lockout is cleared only by a separate \texttt{admin\_clr} input or by reset.
+
+\subsection{Unprotected WRITE pin and torn writes}
+Someone who does not know the old key can store a new key by driving the WRITE pin (T7). In addition, if E drops during a write, the stored key becomes a mix of old and new digits (T8: \texttt{AB9E} $\rightarrow$ \texttt{129E}). \textit{Fix:} Rewriting the key now requires a successful unlock first. K0--K2 are collected in a shadow register and all 16 bits are committed at once in the K3 cycle (atomic write).
+
+\subsection{RTL bug: ``clear'' and ``increment'' in the same cycle}
+The testbench caught a bug in our own RTL: if K0 was also wrong in the cycle in which E was re-asserted and the lockout was cleared, the counter's ``clear'' command overrode the ``increment'' command and that failed attempt was not counted. \textit{Fix:} In this case the counter is now set to 1 instead of 0.
+
+\subsection{Numerical inconsistencies in the paper and tool issues}
+In the paper the idle power is given as 4.76~µW in one place (abstract) and as 5.86 and 5.87~µW in others, while the active power appears as 0.15, 0.189 and 0.49~mW. Since these values cannot be corrected, they are only reported. On the tool side, Verilator \texttt{-Wall} flagged two unused observation signals; they were waived without changing the logic. Because Vivado's \texttt{write\_device\_image} command is not supported on Zynq, the placement was dumped as CSV and plotted with Python, and since \texttt{write\_schematic} only works in GUI mode, the script is run in that mode.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{paper_fig3.png}
+\caption{The chip of the paper~\cite{das2026} (Fig.~3 of the paper), SCL 180~nm, full-custom design. Left: the whole chip with its I/O pads (about $0.50\times0.70$~mm; the HexLock core is the dashed box). Right: pad assignment.}
+\label{fig:asicpaper}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.48\textwidth]{asic_layout_paper.png}\hfill
+\includegraphics[width=0.48\textwidth]{asic_layout_hardened.png}\\[2pt]
+\makebox[0.48\textwidth]{\small (a) Paper mode: 94 cells, 1\,245~µm²}\hfill
+\makebox[0.48\textwidth]{\small (b) Hardened: 142 cells, 1\,831~µm²}
+\caption{Our ASIC layouts: SKY130A 130~nm standard cells, OpenLane, $110\times110$~µm die, no pads. This die has about 1/30 of the area of the chip in Fig.~\ref{fig:asicpaper}.}
+\label{fig:asic}
+\end{figure*}
+
+\section{Verification}
+The self-checking testbench consists of ten tests (T0--T9): the waveform scenario of the paper, correct/wrong key, lockout, comparison of all 65\,536 keys against a reference model, unauthorized write, torn write, and the side-channel attack. The paper-faithful version passes 196\,637 checks and the hardened version 196\,641 checks with \textbf{no errors}. To show that the results do not depend on a single tool, the same testbench was run in Vivado xsim and in Icarus Verilog, and both simulators gave identical results. Fig.~\ref{fig:wave} shows the waveform of the paper-faithful version; it can be seen that the lockout (ALERT) is cleared when E is re-asserted.
+
+\section{Synthesis Results}
+Table~\ref{tab:synth} summarizes out-of-context synthesis results for the xc7z020 (PYNQ-Z2) with Vivado 2026.1. Hardening adds 13 FFs (shadow register and state bits) while the speed is almost unchanged. Constant-time verification raises the time the verification block stays on for random wrong keys from 1.07 cycles on average to 4 cycles (about 3.75 times). In return, the attacker learns nothing from the power trace and gets only 3 attempts.
+
+\begin{table}[t]
+\centering
+\caption{Synthesis Results (xc7z020, 20~MHz)}
+\label{tab:synth}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & Paper & Hardened & ASIC~\cite{das2026} \\
+\midrule
+LUT / FF & 26 / 23 & 25 / 36 & 0.35~mm² \\
+Fmax (MHz) & 295.6 & 291.4 & 83.3 \\
+Dynamic power & $<1$~mW & $<1$~mW & 0.15--0.49~mW \\
+Static power & 103~mW & 103~mW & 4.76--5.87~µW \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The static power of the FPGA is about 20\,000 times the idle power of the ASIC. This supports the paper's main claim: for an always-on lock, an ASIC is far more efficient; here the FPGA serves as a prototyping and verification platform. After placement and routing, the design uses only 10 (paper) and 13 (hardened) of the 13\,300 slices on the device (Fig.~\ref{fig:fpga}).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{device_placement_en.png}
+\caption{Placement on the xc7z020 device: the design occupies a very small corner of the device (plotted from Vivado placement data). Left: the whole device; right: close-up of the used region; top: paper mode; bottom: hardened version.}
+\label{fig:fpga}
+\end{figure*}
+
+\section{Comparison of the ASIC Designs}
+The chip of the paper was designed full-custom in the SCL 180~nm process: the logic blocks were drawn by hand directly from \texttt{pmos\_18}/\texttt{nmos\_18} transistors, RC parasitics were extracted, and the design was verified by post-layout simulation~\cite{das2026}. We instead took the same RTL from RTL to GDS automatically with the open-source OpenLane flow (Yosys, OpenROAD, Magic, Netgen) in the SkyWater SKY130A 130~nm process, using \texttt{sky130\_fd\_sc\_hd} standard cells. Figs.~\ref{fig:asicpaper} and~\ref{fig:asic} show the layouts of the two chips, and Table~\ref{tab:asic} gives the numerical comparison.
+
+\begin{table}[t]
+\centering
+\caption{The ASIC of the Paper Versus Our ASIC}
+\label{tab:asic}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & Paper~\cite{das2026} & Ours (paper / hard.) \\
+\midrule
+Process & SCL 180~nm & SKY130A 130~nm \\
+Method & full-custom, manual & standard cell, automatic \\
+Tools & commercial (C-DAC) & OpenLane (open source) \\
+Building block & transistor & 94 / 142 cells \\
+Area & 0.35~mm² (with pads) & 0.0121~mm² die \\
+Logic area & not reported & 1\,245 / 1\,831~µm² \\
+I/O pads & 24 pads + ESD & none (pins only) \\
+Supply & 1.8~V & 1.8~V \\
+Delay & 4.5~ns (pads + 2~pF) & 1.15 / 0.78~ns (internal) \\
+Max. frequency & 83--85~MHz & 20~MHz constraint met \\
+Power & idle 4.76~µW, & 86.9 / 100~µW \\
+ & active 0.15--0.49~mW & (default activity) \\
+Leakage & -- & 1.4 / 1.9~nW \\
+Power gating & yes & no (clock enable) \\
+Verification & DRC/LVS, PVT, IR/EM & DRC/LVS/antenna, typical \\
+Fabrication & tape-out (SCL) & GDS only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The main differences are:
+\begin{itemize}
+\item \textbf{Design method:} The paper claims that drawing each block by hand at transistor level gives better results than a standard-cell flow. Our flow, in contrast, is fully automatic and produces a result in a few minutes. A fix made in the RTL (for example the flaws in Section~\ref{sec:issues}) can therefore be carried into the chip right away; in a full-custom design every change requires redrawing by hand.
+\item \textbf{Area:} Our die is about 1/30 of the paper's chip. The main reason is not the smaller node (130 / 180~nm) but the absence of I/O pads: most of the paper's chip is taken up by the 24 pads, and the HexLock core sits only in the dashed box in the middle (Fig.~\ref{fig:asicpaper}). Since the paper does not report the area of the core itself, the logic areas cannot be compared directly.
+\item \textbf{Delay:} The 4.5~ns of the paper is the input-to-output delay including the pads and a 2~pF external load. Our value is only the longest register-to-register path inside the chip. Our smaller value therefore does not mean that our design is faster.
+\item \textbf{Power:} Thanks to power gating, the paper's chip draws only a few µW when idle. Since no power-gating cells are used in the open-source flow, switching off the verification block is done with a clock enable. Our power figure is estimated by OpenSTA with its default switching activity and does not correspond to a real usage scenario. The fact that leakage stays at the nW level suggests that most of the idle power comes not from the logic but from the pads and always-on blocks.
+\item \textbf{Maturity:} The paper's design was verified across PVT corners (temperature, supply, process) and for IR drop and electromigration, and was sent to fabrication. Our design is a GDS verified only at the typical corner; on the other hand, it also contains a second configuration in which the security flaws are closed.
+\end{itemize}
+
+\section{Conclusion}
+The HexLock architecture is small and efficient, but a one-to-one implementation from the information in the paper does not yield a working or secure lock: the algorithm does not open the lock, early termination leaks the key, and the lockout and write protection can be bypassed. The proposed hardened configuration closes these flaws at the cost of only 13 FFs and a longer verification time. The ASIC obtained with the open-source standard-cell flow can be produced much faster than the paper's full-custom chip and can take in security fixes directly, but it lacks power gating, a pad ring and PVT verification. As future work, the design is planned to be tested with real power measurements on an FPGA board.
+
+\begin{thebibliography}{1}
+\bibitem{das2026}
+B.~L. Das, W.~Jiang, and A.~Majumder, ``Compact ASIC design of a secure hexadecimal digital lock for consumer electronics,'' \emph{IEEE Internet Things J.}, vol.~13, no.~15, pp.~34056--34066, Aug. 2026, doi: 10.1109/JIOT.2026.3697699.
+
+\bibitem{repo}
+Ş.~Şahin, ``hexlock-fpga: HexLock RTL and security review,'' GitHub repository, 2026. [Online]. Available: \url{https://github.com/SafakSahinn/hexlock-fpga}
+\end{thebibliography}
+
+\end{document}

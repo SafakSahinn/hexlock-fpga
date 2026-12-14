@@ -115,6 +115,15 @@ Aynı RTL, OpenLane (Yosys, OpenROAD, Magic, Netgen) ve açık SKY130A 130 nm s�
 - Makaledeki çip 180 nm tam özel tasarım; bu ise 130 nm standart hücre. Bu yüzden alan ve güç doğrudan kıyaslanamaz, yalnız ölçek hakkında fikir verir.
 - GDS dosyaları `asic/gds/` içinde; `asic/render_gds.py` bunları KLayout ile görüntüye çeviriyor.
 
+## Rapor
+
+IEEE bildiri biçiminde kısa bir rapor `report/` klasöründe. Raporda amaç, mimari, makaleye göre gerçeklerken karşılaşılan hatalar ve çözümleri, doğrulama, FPGA sonuçları ve makaledeki 180 nm tam özel çip ile bizim SKY130 ASIC'imizin karşılaştırması var:
+
+- Türkçe: [`report/hexlock_rapor.pdf`](report/hexlock_rapor.pdf)
+- İngilizce: [`report/hexlock_report.pdf`](report/hexlock_report.pdf)
+
+Derlemek için `report/` içinde `pdflatex` çalıştırılır.
+
 ## Çalıştırma
 
 ```bat
