@@ -1,14 +1,22 @@
 """Draws the placed design on the xc7z020 fabric from the CSV written by syn/images.tcl.
 
-Usage: python scripts/plot_device.py   (from the repository root)
-Writes docs/device_placement.png: full chip (left) and a close-up of the used region (right)
-for both configurations.
+Usage: python scripts/plot_device.py [en]   (from the repository root)
+Writes docs/device_placement.png (Turkish titles) or, with "en", docs/device_placement_en.png
+(English titles): full chip (left) and a close-up of the used region (right) for both
+configurations.
 """
 import csv
+import sys
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
+
+
+EN = len(sys.argv) > 1 and sys.argv[1] == "en"
+T_FULL = "{}: full device (xc7z020, 13 300 slices)" if EN else "{}: tüm çip (xc7z020, 13 300 slice)"
+T_ZOOM = "{}: close-up, {} slices used (red)" if EN else "{}: yakın plan, kullanılan {} slice (kırmızı)"
+OUT = "docs/device_placement_en.png" if EN else "docs/device_placement.png"
 
 
 def load(name):
@@ -29,7 +37,7 @@ for row, (name, label) in enumerate([("paper", "PAPER"), ("hardened", "HARDENED"
     ax.scatter([p[0] for p in free], [p[1] for p in free], s=2.2, c="#b4bcc8", marker="s", linewidths=0)
     ax.scatter(ux, uy, s=14, c="#c0392b", marker="s", linewidths=0)
     ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, ec="#1f3a68", lw=1.5))
-    ax.set_title(f"{label}: tüm çip (xc7z020, 13 300 slice)", fontsize=13, loc="left")
+    ax.set_title(T_FULL.format(label), fontsize=13, loc="left")
 
     ax = axes[row][1]
     inside = [p for p in free if x0 <= p[0] <= x1 and y0 <= p[1] <= y1]
@@ -37,7 +45,7 @@ for row, (name, label) in enumerate([("paper", "PAPER"), ("hardened", "HARDENED"
     ax.scatter(ux, uy, s=70, c="#c0392b", marker="s", linewidths=0)
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
-    ax.set_title(f"{label}: yakın plan, kullanılan {len(used)} slice (kırmızı)", fontsize=13, loc="left")
+    ax.set_title(T_ZOOM.format(label, len(used)), fontsize=13, loc="left")
 
 for ax in axes.flat:
     ax.set_aspect("equal")
@@ -46,5 +54,5 @@ for ax in axes.flat:
     for sp in ax.spines.values():
         sp.set_color("#9aa3af")
 fig.tight_layout()
-fig.savefig("docs/device_placement.png", dpi=110)
+fig.savefig(OUT, dpi=110)
 print("used slices:", {n: sum(p[3] for p in load(n)) for n in ("paper", "hardened")})
